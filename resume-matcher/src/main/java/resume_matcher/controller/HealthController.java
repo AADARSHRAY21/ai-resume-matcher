@@ -1,0 +1,13 @@
+package resume_matcher.controller;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class HealthController {
+
+    @GetMapping("/health")
+    public String health() {
+        return "Resume Matcher API is running!";
+    }
+}
