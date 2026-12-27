@@ -1,44 +1,55 @@
 package resume_matcher.controller;
 
-import resume_matcher.dto.MatchRequest;
-import resume_matcher.service.MatchService;
-import resume_matcher.service.GeminiService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import resume_matcher.dto.MatchRequest;
+import resume_matcher.service.AiRateLimiter;
+import resume_matcher.service.GeminiService;
+import resume_matcher.service.MatchService;
+
+import java.security.Principal;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/match")
 public class MatchController {
 
+    private static final Logger log = LoggerFactory.getLogger(MatchController.class);
+    private static final int MAX_CHARS = 20_000;
+
     private final MatchService matchService;
     private final GeminiService geminiService;
+    private final AiRateLimiter rateLimiter;
 
-    public MatchController(MatchService matchService, GeminiService geminiService) {
+    public MatchController(MatchService matchService, GeminiService geminiService,
+                           AiRateLimiter rateLimiter) {
         this.matchService = matchService;
         this.geminiService = geminiService;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/analyze")
     public ResponseEntity<?> analyzeMatch(@RequestBody MatchRequest request) {
-        if (request.getResumeText() == null || request.getResumeText().trim().isEmpty()) {
-            return ResponseEntity.badRequest().body("Resume text cannot be empty");
+        String problem = validate(request);
+        if (problem != null) {
+            return ResponseEntity.badRequest().body(problem);
         }
-        if (request.getJobDescription() == null || request.getJobDescription().trim().isEmpty()) {
-            return ResponseEntity.badRequest().body("Job description cannot be empty");
-        }
-
         return ResponseEntity.ok(
-                matchService.analyzeMatch(request.getResumeText(), request.getJobDescription())
-        );
+                matchService.analyzeMatch(request.getResumeText(), request.getJobDescription()));
     }
 
     @PostMapping("/ai-analyze")
-    public ResponseEntity<?> aiAnalyzeMatch(@RequestBody MatchRequest request) {
-        if (request.getResumeText() == null || request.getResumeText().trim().isEmpty()) {
-            return ResponseEntity.badRequest().body("Resume text cannot be empty");
+    public ResponseEntity<?> aiAnalyzeMatch(@RequestBody MatchRequest request, Principal principal) {
+        String problem = validate(request);
+        if (problem != null) {
+            return ResponseEntity.badRequest().body(problem);
         }
-        if (request.getJobDescription() == null || request.getJobDescription().trim().isEmpty()) {
-            return ResponseEntity.badRequest().body("Job description cannot be empty");
+        if (!rateLimiter.tryAcquire(principal.getName())) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body("You've reached the hourly AI limit. Please try again later.");
         }
 
         String prompt = "You are a recruiter assistant. Compare this resume and job description. "
@@ -47,10 +58,22 @@ public class MatchController {
                 + "JOB DESCRIPTION:\n" + request.getJobDescription();
 
         try {
-            String aiResponse = geminiService.generateContent(prompt);
-            return ResponseEntity.ok(java.util.Map.of("analysis", aiResponse));
+            return ResponseEntity.ok(Map.of("analysis", geminiService.generateContent(prompt)));
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("AI analysis failed: " + e.getMessage());
+            log.error("Gemini call failed", e);
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body("AI analysis is unavailable right now. Please try again.");
         }
+    }
+
+    private static String validate(MatchRequest request) {
+        String resume = request.getResumeText();
+        String jd = request.getJobDescription();
+        if (resume == null || resume.isBlank()) return "Resume text cannot be empty";
+        if (jd == null || jd.isBlank()) return "Job description cannot be empty";
+        if (resume.length() > MAX_CHARS || jd.length() > MAX_CHARS) {
+            return "Text is too long. Keep each box under 20,000 characters.";
+        }
+        return null;
     }
 }

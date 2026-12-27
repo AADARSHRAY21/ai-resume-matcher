@@ -40,6 +40,7 @@ public class GeminiService {
                 .uri(URI.create(ENDPOINT))
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", apiKey)
+                .timeout(java.time.Duration.ofSeconds(60))
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8))
                 .build();
 

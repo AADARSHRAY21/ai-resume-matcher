@@ -27,7 +27,7 @@ public class ResumeParserService {
             String extractedText = stripper.getText(document);
             return new ResumeData(filename, extractedText);
         } catch (IOException e) {
-            throw new RuntimeException("Failed to parse PDF: " + e.getMessage(), e);
+            throw new IllegalArgumentException("Could not read this PDF. It may be damaged or password-protected.");
         }
     }
 }
