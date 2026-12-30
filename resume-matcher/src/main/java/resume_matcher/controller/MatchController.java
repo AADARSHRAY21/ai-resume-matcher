@@ -7,11 +7,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import resume_matcher.dto.MatchRequest;
 import resume_matcher.service.AiRateLimiter;
-import resume_matcher.service.GeminiService;
+import resume_matcher.service.MatchReportService;
 import resume_matcher.service.MatchService;
 
 import java.security.Principal;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/match")
@@ -21,13 +20,13 @@ public class MatchController {
     private static final int MAX_CHARS = 20_000;
 
     private final MatchService matchService;
-    private final GeminiService geminiService;
+    private final MatchReportService reportService;
     private final AiRateLimiter rateLimiter;
 
-    public MatchController(MatchService matchService, GeminiService geminiService,
+    public MatchController(MatchService matchService, MatchReportService reportService,
                            AiRateLimiter rateLimiter) {
         this.matchService = matchService;
-        this.geminiService = geminiService;
+        this.reportService = reportService;
         this.rateLimiter = rateLimiter;
     }
 
@@ -52,15 +51,11 @@ public class MatchController {
                     .body("You've reached the hourly AI limit. Please try again later.");
         }
 
-        String prompt = "You are a recruiter assistant. Compare this resume and job description. "
-                + "Give a match score out of 100, list 3 key strengths, and list 3 key gaps.\n\n"
-                + "RESUME:\n" + request.getResumeText() + "\n\n"
-                + "JOB DESCRIPTION:\n" + request.getJobDescription();
-
         try {
-            return ResponseEntity.ok(Map.of("analysis", geminiService.generateContent(prompt)));
+            return ResponseEntity.ok(
+                    reportService.analyze(request.getResumeText(), request.getJobDescription()));
         } catch (Exception e) {
-            log.error("Gemini call failed", e);
+            log.error("AI report failed", e);
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                     .body("AI analysis is unavailable right now. Please try again.");
         }

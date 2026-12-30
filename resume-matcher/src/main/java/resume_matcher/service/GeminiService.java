@@ -9,6 +9,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class GeminiService {
@@ -20,21 +22,18 @@ public class GeminiService {
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public String generateContent(String prompt) throws Exception {
+    /** Asks Gemini for JSON that follows the given schema. */
+    public String generateJson(String prompt, Map<String, Object> schema) throws Exception {
         String apiKey = System.getenv("GEMINI_API_KEY");
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("GEMINI_API_KEY environment variable is not set");
         }
 
-        String requestBody = objectMapper.writeValueAsString(
-                java.util.Map.of(
-                        "contents", java.util.List.of(
-                                java.util.Map.of("parts", java.util.List.of(
-                                        java.util.Map.of("text", prompt)
-                                ))
-                        )
-                )
-        );
+        String requestBody = objectMapper.writeValueAsString(Map.of(
+                "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+                "generationConfig", Map.of(
+                        "responseMimeType", "application/json",
+                        "responseSchema", schema)));
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(ENDPOINT))
