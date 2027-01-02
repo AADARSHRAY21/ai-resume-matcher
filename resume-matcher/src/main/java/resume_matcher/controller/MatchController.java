@@ -9,6 +9,7 @@ import resume_matcher.dto.MatchRequest;
 import resume_matcher.service.AiRateLimiter;
 import resume_matcher.service.MatchReportService;
 import resume_matcher.service.MatchService;
+import resume_matcher.service.XrayService;
 
 import java.security.Principal;
 
@@ -22,12 +23,14 @@ public class MatchController {
     private final MatchService matchService;
     private final MatchReportService reportService;
     private final AiRateLimiter rateLimiter;
+    private final XrayService xrayService;
 
     public MatchController(MatchService matchService, MatchReportService reportService,
-                           AiRateLimiter rateLimiter) {
+                           AiRateLimiter rateLimiter, XrayService xrayService) {
         this.matchService = matchService;
         this.reportService = reportService;
         this.rateLimiter = rateLimiter;
+        this.xrayService = xrayService;
     }
 
     @PostMapping("/analyze")
@@ -56,6 +59,27 @@ public class MatchController {
                     reportService.analyze(request.getResumeText(), request.getJobDescription()));
         } catch (Exception e) {
             log.error("AI report failed", e);
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body("AI analysis is unavailable right now. Please try again.");
+        }
+    }
+
+    @PostMapping("/xray")
+    public ResponseEntity<?> xray(@RequestBody MatchRequest request, Principal principal) {
+        String problem = validate(request);
+        if (problem != null) {
+            return ResponseEntity.badRequest().body(problem);
+        }
+        if (!rateLimiter.tryAcquire(principal.getName())) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body("You've reached the hourly AI limit. Please try again later.");
+        }
+
+        try {
+            return ResponseEntity.ok(
+                    xrayService.analyze(request.getResumeText(), request.getJobDescription()));
+        } catch (Exception e) {
+            log.error("Resume X-ray failed", e);
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                     .body("AI analysis is unavailable right now. Please try again.");
         }
